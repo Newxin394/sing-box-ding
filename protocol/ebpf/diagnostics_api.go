@@ -62,6 +62,42 @@ func (i *Inbound) EBPFRuntimeDiagnostics() adapter.EBPFRuntimeDiagnostics {
 
 		UDPSessionCount: diagnostics.UDPSessionCount,
 	}
+	// These fields are snapshots of state this fork actually owns. Keep fields
+	// that have no trustworthy source empty (unknown) instead of deriving a
+	// value from a neighbouring counter; the transport schema uses zero values
+	// to distinguish "not reported by this build" from a measured zero.
+	runtimeDiagnostics.LocalSelfBypassMode = i.selfBypassMode()
+	if i.selfBypass != nil {
+		if i.selfBypass.HasSocketReleaseHook() {
+			runtimeDiagnostics.LocalSelfBypassCleanupMode = "socket_release"
+		} else if i.selfBypass.CgroupAttached() {
+			runtimeDiagnostics.LocalSelfBypassCleanupMode = "userspace"
+		}
+	}
+	if i.enableUDP {
+		runtimeDiagnostics.LocalUDPState = "enabled"
+	} else {
+		runtimeDiagnostics.LocalUDPState = "disabled"
+	}
+	udpState := i.udpStateDiagnostics()
+	runtimeDiagnostics.LocalUDPCleanupMode = udpState.CgroupCleanupMode
+	runtimeDiagnostics.LocalUDPStorageMode = udpState.CgroupStorageMode
+	runtimeDiagnostics.LocalUDPTimeMode = udpState.CgroupTimeMode
+	runtimeDiagnostics.LocalUDPReleaseObserver = udpState.SocketReleaseAttached
+	if udpState.SocketReleaseAttached {
+		runtimeDiagnostics.LocalUDPReleaseProgram = "cgroup_sock_release"
+	}
+	if backend := i.cgroupBackendInstance(); backend != nil && !backend.IsClosed() {
+		runtimeDiagnostics.LocalCgroupAttachMode = "cgroup_v2"
+		usage := backend.UDPRecoveryUsage()
+		runtimeDiagnostics.LocalUDPMapPressure = ebpf.MapPressureLevel(usage.Entries, usage.Capacity)
+		if i.enableUDP {
+			runtimeDiagnostics.LocalUDPRecoveryMode = "age_sweep"
+		}
+	}
+	if backend := i.tcBackend(); backend != nil {
+		runtimeDiagnostics.TCNetworkGeneration = uint64(backend.NetworkGeneration())
+	}
 	runtimeDiagnostics.Attachments = make([]adapter.EBPFAttachmentDiagnostics, 0, len(diagnostics.Attachments))
 	for _, attachment := range diagnostics.Attachments {
 		runtimeDiagnostics.Attachments = append(runtimeDiagnostics.Attachments, adapter.EBPFAttachmentDiagnostics{

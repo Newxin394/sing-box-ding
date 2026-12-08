@@ -1018,3 +1018,19 @@ local 与 shared 的同族前缀必须完全一致。这三处限制是同一个
 3. **setter 暂时失败后丢更新**：这是本仓原先确实存在的窗口。`reconcile` 会先提交新的接口状态，再调用 `SetNetworkGeneration`；如果 setter 失败，下一轮看到接口状态已经相同，不会再次进入 `interfaceChanged` 分支。现已在 `tcDataPlane` 增加 `pendingNetworkGeneration`：失败时保存目标 generation，后续 reconcile 即使没有新的接口变化也会重试；成功后才更新本地 generation 并清除 pending。重试仍由现有 interface reconcile/backoff loop 驱动。
 
 因此没有照搬上游的 `Inbound.networkGeneration` 字段或 snapshot 拆分，只补了本仓真实缺失的失败重试语义。定向验证：`go test -tags with_ebpf -c ./protocol/ebpf/`（linux/arm64）、`go vet -tags with_ebpf ./protocol/ebpf/ ./common/ebpf/`、`golangci-lint run --timeout=20m ./protocol/ebpf/... ./common/ebpf/...` 均通过；Windows 原生 `route`、`daemon`、`internal/ebpfcleanup` 测试也通过。
+
+## 20. 诊断快照补齐（2026-12-08）
+
+上游把 self-bypass、UDP cleanup、recovery 和 map observation 逐步扩展到 schema 40。当前 fork 不直接升级 protobuf 或 sing-ebpf ABI：这些字段依赖上游没有的 ringbuf、claim、return-route 和外部运行时对象，硬填会把“未实现”误报成“运行时为零”。
+
+本次只填充已有 `EBPFRuntimeDiagnostics` 字段，并遵守以下边界：
+
+- `LocalSelfBypassMode` 来自现有 self-bypass 模式；有真实对象时才报告 cleanup 方式，缺对象保持 unknown。
+- `LocalUDPState` 来自入站的 UDP enablement；cgroup cleanup、storage、time、release observer 和 recovery mode 只有对应后端存在时才报告。
+- `LocalUDPMapPressure` 只在 cgroup recovery map 可读时计算；没有后端或无法观测时保持 unknown。
+- `TCNetworkGeneration` 只读当前 TC backend 的 generation。
+- queue overflow、ringbuf release program 等当前没有可信生产者的字段继续保持零值/空值，不能借用相邻计数器。
+
+新增一个定向测试覆盖“TC 入站、UDP 已配置、没有 cgroup/self-bypass 后端”场景，确认可观测字段有值、不可观测字段保持 unknown。验证结果：Linux/arm64 `go test -tags with_ebpf -c ./protocol/ebpf/`、`go vet -tags with_ebpf ./protocol/ebpf/ ./common/ebpf/`、Windows 原生 `go test ./daemon ./adapter ./common/ebpf` 和改动包 `golangci-lint fmt` 均通过。Linux 测试二进制不能在 Windows 主机上直接运行，真机验证仍需 Android 设备。
+
+仍未跟进完整 schema 19→40、TC `SweepFlows`/return-route ABI、UDP burst runtime、InstanceSlot 和 netns isolated delivery；这些都需要对应的内核对象、生命周期或外部模块，不能作为这次快照字段补丁的一部分。

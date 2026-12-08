@@ -35,6 +35,34 @@ func TestEBPFRuntimeDiagnosticsCarriesSchemaVersionAndObservation(t *testing.T) 
 	}
 }
 
+// TestEBPFRuntimeDiagnosticsFlatFieldsUseConservativeUnknowns verifies that
+// the transport exposes directly observed state while leaving kernel-only
+// details empty when no backend exists. In particular, an absent self-bypass
+// object is "none", while UDP being configured is still explicit.
+func TestEBPFRuntimeDiagnosticsFlatFieldsUseConservativeUnknowns(t *testing.T) {
+	inbound := &Inbound{
+		localEnabled:   true,
+		localDataPlane: localDataPlaneTC,
+		enableUDP:      true,
+	}
+	diagnostics := inbound.EBPFRuntimeDiagnostics()
+	if diagnostics.LocalSelfBypassMode != "none" {
+		t.Fatalf("self bypass mode = %q, want none", diagnostics.LocalSelfBypassMode)
+	}
+	if diagnostics.LocalSelfBypassCleanupMode != "" {
+		t.Fatalf("self bypass cleanup mode = %q, want unknown empty", diagnostics.LocalSelfBypassCleanupMode)
+	}
+	if diagnostics.LocalUDPState != "enabled" {
+		t.Fatalf("UDP state = %q, want enabled", diagnostics.LocalUDPState)
+	}
+	if diagnostics.LocalUDPMapPressure != "" {
+		t.Fatalf("UDP map pressure = %q, want unknown empty without cgroup backend", diagnostics.LocalUDPMapPressure)
+	}
+	if diagnostics.CgroupRecoveryQueueOverflows != 0 || diagnostics.CgroupRecoveryQueueOverflowAt != nil {
+		t.Fatalf("recovery queue overflow = %d/%v, want unreported zero/nil", diagnostics.CgroupRecoveryQueueOverflows, diagnostics.CgroupRecoveryQueueOverflowAt)
+	}
+}
+
 // TestEBPFRuntimeDiagnosticsDeemphasisesUncomputedCounters is the contract for
 // fields this fork does not compute: they must read as zero rather than
 // borrowing a neighbouring number, because a nonzero value there would claim
