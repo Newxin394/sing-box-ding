@@ -117,6 +117,11 @@ type tcDataPlane struct {
 	// maintenance sweep can drop assignments that describe the topology this
 	// data plane replaced instead of keeping them until they age out.
 	networkGeneration uint16
+	// pendingNetworkGeneration keeps a failed handover alive. The interface
+	// state is committed before the backend control update, so without this
+	// marker the next reconcile would see no topology change and silently drop
+	// the generation update.
+	pendingNetworkGeneration uint16
 	// hooks is nil in production. Tests set it to reconcile against synthetic
 	// interfaces, which is the only way to reach the ordering between releasing
 	// an attachment and taking the interface lock of the one that replaced it.
@@ -499,9 +504,11 @@ func (d *tcDataPlane) reconcile(localInterface string, sharedInterfaces []string
 		// interface index and a delivery path that no longer apply. Moving the
 		// generation retires them on the next sweep instead of leaving the kernel
 		// to act on them until the idle window expires.
-		if generationErr := d.advanceNetworkGenerationLocked(); generationErr != nil {
-			closeErr = E.Errors(closeErr, generationErr)
-		}
+		closeErr = E.Errors(closeErr, d.advanceNetworkGenerationLocked())
+	} else if d.pendingNetworkGeneration != 0 {
+		// The topology is already committed, so this retry is driven by the
+		// pending marker rather than by interfaceChanged.
+		closeErr = E.Errors(closeErr, d.advanceNetworkGenerationLocked())
 	}
 	return closeErr
 }
@@ -521,11 +528,16 @@ func nextNetworkGeneration(current uint16) uint16 {
 }
 
 func (d *tcDataPlane) advanceNetworkGenerationLocked() error {
-	generation := nextNetworkGeneration(d.networkGeneration)
+	generation := d.pendingNetworkGeneration
+	if generation == 0 {
+		generation = nextNetworkGeneration(d.networkGeneration)
+	}
 	if err := d.backend.SetNetworkGeneration(uint32(generation)); err != nil {
+		d.pendingNetworkGeneration = generation
 		return E.Cause(err, "advance TC eBPF network generation")
 	}
 	d.networkGeneration = generation
+	d.pendingNetworkGeneration = 0
 	return nil
 }
 

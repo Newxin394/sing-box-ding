@@ -1008,3 +1008,13 @@ local 与 shared 的同族前缀必须完全一致。这三处限制是同一个
 - **socket-local TC self-bypass**（`e20a6e8f`）。
 - **UDP NAT 惰性启动**（见 18.3）。
 - 文件拆分（diagnostics / lifecycle / inbound 拆细）仍是纯结构整理，不跟。
+
+## 19. 上游 TC generation handover 复核（2026-12-08）
+
+上游 `670d8002` 修了三个 generation 问题。逐条对照当前 fork 后，第一条和第二条已经由本仓的不同结构覆盖：
+
+1. **首次 1→1 碰撞**：本仓在 `startTCDataPlane` 中同时把 `tcDataPlane.networkGeneration` 和内核 control 初始化为 1；第一次接口拓扑变化从 1 前进到 2，不会把第一次 handover 错当成无变化。
+2. **snapshot 竞态**：本仓的 generation 递增只发生在 `tcDataPlane.reconcile` 持有 `tcDataPlane.access` 时，而该调用由 `updateTCInterfaces` 持有 `Inbound.lifecycleAccess` 的路径触发；没有上游那种在锁外直接递增 `Inbound.networkGeneration` 的写入点。当前 diagnostics 读取的是各组件快照，不直接读取一个无锁的 generation 字段。
+3. **setter 暂时失败后丢更新**：这是本仓原先确实存在的窗口。`reconcile` 会先提交新的接口状态，再调用 `SetNetworkGeneration`；如果 setter 失败，下一轮看到接口状态已经相同，不会再次进入 `interfaceChanged` 分支。现已在 `tcDataPlane` 增加 `pendingNetworkGeneration`：失败时保存目标 generation，后续 reconcile 即使没有新的接口变化也会重试；成功后才更新本地 generation 并清除 pending。重试仍由现有 interface reconcile/backoff loop 驱动。
+
+因此没有照搬上游的 `Inbound.networkGeneration` 字段或 snapshot 拆分，只补了本仓真实缺失的失败重试语义。定向验证：`go test -tags with_ebpf -c ./protocol/ebpf/`（linux/arm64）、`go vet -tags with_ebpf ./protocol/ebpf/ ./common/ebpf/`、`golangci-lint run --timeout=20m ./protocol/ebpf/... ./common/ebpf/...` 均通过；Windows 原生 `route`、`daemon`、`internal/ebpfcleanup` 测试也通过。
