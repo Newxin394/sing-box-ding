@@ -4,6 +4,7 @@ package ebpf
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -34,6 +35,24 @@ func TestInboundRecoverySweepWithoutBackendIsSilent(t *testing.T) {
 	inbound.sweepCgroupRecovery()
 	if inbound.recoverySweepHandledAnything() {
 		t.Fatal("sweep without a backend should do nothing")
+	}
+}
+
+func TestRecoverySweepDiagnosticsAccumulateForkNativeStats(t *testing.T) {
+	var status cgroupRecoverySweepStatus
+	firstAt := time.Unix(100, 0)
+	recordRecoverySweepStatus(&status, commonEBPF.RecoverySweepStats{Scanned: 12, Deleted: 3, Complete: true}, nil, firstAt)
+	secondAt := firstAt.Add(time.Second)
+	recordRecoverySweepStatus(&status, commonEBPF.RecoverySweepStats{Scanned: 7, Deleted: 1, Complete: false}, nil, secondAt)
+	if status.runs != 2 || status.scanned != 19 || status.reclaimed != 4 || status.partial != 1 {
+		t.Fatalf("cumulative status = %+v, want runs=2 scanned=19 reclaimed=4 partial=1", status)
+	}
+	if !status.partialAt.Equal(secondAt) || !status.lastAt.Equal(secondAt) {
+		t.Fatalf("timestamps = last %v partial %v, want %v", status.lastAt, status.partialAt, secondAt)
+	}
+	recordRecoverySweepStatus(&status, commonEBPF.RecoverySweepStats{Scanned: 2}, errors.New("map unavailable"), secondAt.Add(time.Second))
+	if status.failures != 1 || status.lastError != "map unavailable" {
+		t.Fatalf("failure status = %+v, want one captured failure", status)
 	}
 }
 

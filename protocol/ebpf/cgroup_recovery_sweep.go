@@ -21,6 +21,33 @@ const (
 	cgroupRecoveryMaxAge = 30 * time.Second
 )
 
+type cgroupRecoverySweepStatus struct {
+	scanned   uint64
+	reclaimed uint64
+	runs      uint64
+	partial   uint64
+	failures  uint64
+	lastAt    time.Time
+	partialAt time.Time
+	lastError string
+}
+
+func recordRecoverySweepStatus(status *cgroupRecoverySweepStatus, stats commonEBPF.RecoverySweepStats, sweepErr error, now time.Time) {
+	status.runs++
+	status.scanned += uint64(stats.Scanned)
+	status.reclaimed += uint64(stats.Deleted)
+	status.lastAt = now
+	if !stats.Complete {
+		status.partial++
+		status.partialAt = now
+	}
+	status.lastError = ""
+	if sweepErr != nil {
+		status.failures++
+		status.lastError = sweepErr.Error()
+	}
+}
+
 // startCgroupRecoverySweeper bounds the UDP recovery table in time.
 //
 // The table is written by the kernel release hook and is an LRU map, so without
@@ -113,14 +140,17 @@ func (i *Inbound) sweepCgroupRecoveryBudgeted(maxAge time.Duration, budget uint3
 	// live ones after a clock jump.
 	nowNS, err := commonEBPF.MonotonicNanoseconds()
 	if err != nil {
+		i.recordCgroupRecoverySweep(commonEBPF.RecoverySweepStats{}, err)
 		i.udpWarnings.originalDestination.warn(i.logger, "read monotonic clock for cgroup eBPF UDP recovery sweep: ", err)
 		return commonEBPF.RecoverySweepStats{}, err
 	}
 	stats, err := backend.SweepUDPRecoveryBudgeted(maxAge, nowNS, budget)
 	if err != nil {
+		i.recordCgroupRecoverySweep(stats, err)
 		i.udpWarnings.originalDestination.warn(i.logger, "sweep cgroup eBPF UDP recovery state: ", err)
 		return commonEBPF.RecoverySweepStats{}, err
 	}
+	i.recordCgroupRecoverySweep(stats, nil)
 	if stats.Deleted > 0 {
 		i.recoverySweepHandled.Add(uint64(stats.Deleted))
 		i.logger.Trace(
@@ -130,4 +160,17 @@ func (i *Inbound) sweepCgroupRecoveryBudgeted(maxAge time.Duration, budget uint3
 		)
 	}
 	return stats, nil
+}
+
+func (i *Inbound) recordCgroupRecoverySweep(stats commonEBPF.RecoverySweepStats, sweepErr error) {
+	now := time.Now()
+	i.cgroupRecoverySweepAccess.Lock()
+	recordRecoverySweepStatus(&i.cgroupRecoverySweepStatus, stats, sweepErr, now)
+	i.cgroupRecoverySweepAccess.Unlock()
+}
+
+func (i *Inbound) cgroupRecoverySweepDiagnostics() cgroupRecoverySweepStatus {
+	i.cgroupRecoverySweepAccess.Lock()
+	defer i.cgroupRecoverySweepAccess.Unlock()
+	return i.cgroupRecoverySweepStatus
 }

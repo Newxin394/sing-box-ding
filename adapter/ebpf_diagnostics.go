@@ -125,6 +125,7 @@ type EBPFRuntimeDiagnostics struct {
 	TCAssignmentSweepPartialAt    *time.Time
 	CgroupRecoveryQueueOverflows  uint64
 	CgroupRecoveryQueueOverflowAt *time.Time
+	CgroupRecoverySweep           EBPFRecoverySweepDiagnostics
 	WaitingRoles                  []string
 	WaitingInterfaces             []string
 
@@ -161,6 +162,20 @@ type EBPFRuntimeDiagnostics struct {
 	UDPReplySockets EBPFUDPReplySocketDiagnostics
 
 	Counters EBPFCounters
+}
+
+// EBPFRecoverySweepDiagnostics reports the fork-native periodic cleanup pass.
+// Ringbuf and namespace-specific counters are intentionally absent because
+// this fork has no corresponding kernel ABI.
+type EBPFRecoverySweepDiagnostics struct {
+	Scanned   uint64
+	Reclaimed uint64
+	Runs      uint64
+	Partial   uint64
+	Failures  uint64
+	LastAt    *time.Time
+	PartialAt *time.Time
+	LastError string
 }
 
 // EBPFPolicyEpochDiagnostics makes the two independently updated policy

@@ -190,6 +190,10 @@ func TestGetEBPFDiagnosticsCarriesRuntimeState(t *testing.T) {
 				ActiveSessions:  3,
 				CreatedSessions: 7,
 			},
+			CgroupRecoverySweep: adapter.EBPFRecoverySweepDiagnostics{
+				Scanned: 31, Reclaimed: 5, Runs: 4, Partial: 1, Failures: 2,
+				LastAt: &lastErrorAt, LastError: "map unavailable",
+			},
 		},
 	})
 	response, err := service.GetEBPFDiagnostics(context.Background(), &EBPFDiagnosticsRequest{})
@@ -227,6 +231,11 @@ func TestGetEBPFDiagnosticsCarriesRuntimeState(t *testing.T) {
 	if diagnostics.UdpNAT == nil || diagnostics.UdpNAT.ActiveSessions != 3 ||
 		diagnostics.UdpNAT.CreatedSessions != 7 {
 		t.Fatalf("UDP NAT = %+v", diagnostics.UdpNAT)
+	}
+	if diagnostics.CgroupRecoverySweep == nil || diagnostics.CgroupRecoverySweep.Scanned != 31 ||
+		diagnostics.CgroupRecoverySweep.Reclaimed != 5 || diagnostics.CgroupRecoverySweep.Runs != 4 ||
+		diagnostics.CgroupRecoverySweep.Failures != 2 || diagnostics.CgroupRecoverySweep.LastError != "map unavailable" {
+		t.Fatalf("cgroup recovery sweep = %+v", diagnostics.CgroupRecoverySweep)
 	}
 }
 

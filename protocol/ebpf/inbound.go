@@ -198,12 +198,14 @@ type Inbound struct {
 	bypassSelectorStateKnown bool
 	bypassSelectorDirectWild bool
 
-	recoverySweepAccess  sync.Mutex
-	recoverySweepCancel  context.CancelFunc
-	recoverySweepDone    chan struct{}
-	recoverySweepHandled atomic.Uint64
-	maintenanceCancel    context.CancelFunc
-	maintenanceDone      chan struct{}
+	recoverySweepAccess       sync.Mutex
+	recoverySweepCancel       context.CancelFunc
+	recoverySweepDone         chan struct{}
+	recoverySweepHandled      atomic.Uint64
+	cgroupRecoverySweepAccess sync.Mutex
+	cgroupRecoverySweepStatus cgroupRecoverySweepStatus
+	maintenanceCancel         context.CancelFunc
+	maintenanceDone           chan struct{}
 	// tcAssignmentSweepStatus is the last TC assignment sweep's outcome, read
 	// back by diagnostics.
 	tcAssignmentSweepAccess sync.Mutex

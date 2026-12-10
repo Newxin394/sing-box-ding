@@ -931,6 +931,18 @@ message EBPFInboundDiagnostics {
   bool tcReturnSweepUsageKnown = 79;
   string tcAssignmentSweepFailureMap = 80;
   int32 tcRoutingSlot = 81;
+  EBPFRecoverySweepDiagnostics cgroupRecoverySweep = 82;
+}
+
+message EBPFRecoverySweepDiagnostics {
+  uint64 scanned = 1;
+  uint64 reclaimed = 2;
+  uint64 runs = 3;
+  uint64 partial = 4;
+  uint64 failures = 5;
+  optional int64 lastAt = 6;
+  optional int64 partialAt = 7;
+  string lastError = 8;
 }
 
 message EBPFAttachmentDiagnostics {

@@ -1034,3 +1034,11 @@ local 与 shared 的同族前缀必须完全一致。这三处限制是同一个
 新增一个定向测试覆盖“TC 入站、UDP 已配置、没有 cgroup/self-bypass 后端”场景，确认可观测字段有值、不可观测字段保持 unknown。验证结果：Linux/arm64 `go test -tags with_ebpf -c ./protocol/ebpf/`、`go vet -tags with_ebpf ./protocol/ebpf/ ./common/ebpf/`、Windows 原生 `go test ./daemon ./adapter ./common/ebpf` 和改动包 `golangci-lint fmt` 均通过。Linux 测试二进制不能在 Windows 主机上直接运行，真机验证仍需 Android 设备。
 
 仍未跟进完整 schema 19→40、TC `SweepFlows`/return-route ABI、UDP burst runtime、InstanceSlot 和 netns isolated delivery；这些都需要对应的内核对象、生命周期或外部模块，不能作为这次快照字段补丁的一部分。
+
+## 21. cgroup recovery sweep 累计诊断（2026-12-10）
+
+在现有周期清扫的基础上补充了 `cgroupRecoverySweep` 诊断消息（schema 20）。它只暴露 fork 能真实测量的用户态工作：累计扫描条目、回收条目、运行次数、未完成遍历次数、失败次数、最近运行时间、最近一次部分遍历时间和最后错误。固定 10 秒清扫与压力驱动的维护循环共用同一个累计记录器，因此一次调用只计数一次。
+
+这不是上游 ringbuf reclaim 的替代 ABI：fork 仍没有 `sock_release_notify`、namespace socket dump、destroy event 或 release watch map，所以 candidate duplicate、namespace/dump、destroy 和 ringbuf 丢失指标没有添加，也不会从相邻字段推导。没有后端的清扫保持静默，不会制造失败计数。
+
+验证：protobuf 已重新生成；Windows 原生 `go test ./daemon ./adapter` 通过；Linux/arm64 `GOOS=linux GOARCH=arm64 go build -tags with_ebpf ./daemon ./protocol/ebpf ./common/ebpf ./cmd/sing-box` 通过；Linux/arm64 `go test -tags with_ebpf -c ./protocol/ebpf` 通过；`go vet` 仍只命中既有 `daemon/managed_service.go:75:12: possible misuse of unsafe.Pointer`。

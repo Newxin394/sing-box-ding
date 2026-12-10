@@ -144,6 +144,21 @@ func (i *Inbound) EBPFRuntimeDiagnostics() adapter.EBPFRuntimeDiagnostics {
 		partialAt := sweep.partialAt
 		runtimeDiagnostics.TCAssignmentSweepPartialAt = &partialAt
 	}
+	recoverySweep := i.cgroupRecoverySweepDiagnostics()
+	runtimeDiagnostics.CgroupRecoverySweep.Scanned = recoverySweep.scanned
+	runtimeDiagnostics.CgroupRecoverySweep.Reclaimed = recoverySweep.reclaimed
+	runtimeDiagnostics.CgroupRecoverySweep.Runs = recoverySweep.runs
+	runtimeDiagnostics.CgroupRecoverySweep.Partial = recoverySweep.partial
+	runtimeDiagnostics.CgroupRecoverySweep.Failures = recoverySweep.failures
+	runtimeDiagnostics.CgroupRecoverySweep.LastError = recoverySweep.lastError
+	if !recoverySweep.lastAt.IsZero() {
+		lastAt := recoverySweep.lastAt
+		runtimeDiagnostics.CgroupRecoverySweep.LastAt = &lastAt
+	}
+	if !recoverySweep.partialAt.IsZero() {
+		partialAt := recoverySweep.partialAt
+		runtimeDiagnostics.CgroupRecoverySweep.PartialAt = &partialAt
+	}
 
 	// The fork keeps one bypass_rule_set list shared by all three backends,
 	// where the parent's schema has a separate scope per data plane. The same
