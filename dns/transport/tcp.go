@@ -148,7 +148,7 @@ func WriteMessage(writer io.Writer, messageId uint16, message *mDNS.Msg) error {
 	buffer := buf.NewSize(3 + message.Len())
 	defer buffer.Release()
 	lengthBuffer := buffer.Extend(2)
-	exMessage := *message
+	exMessage := message.Copy()
 	exMessage.Id = messageId
 	exMessage.Compress = true
 	rawMessage, err := exMessage.PackBuffer(buffer.FreeBytes())
