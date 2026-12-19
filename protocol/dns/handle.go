@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
@@ -88,6 +89,7 @@ func NewDNSPacketConnection(ctx context.Context, router adapter.DNSRouter, conn 
 	}
 	fastClose, cancel := context.WithCancelCause(ctx)
 	timeout := canceler.New(fastClose, cancel, C.DNSTimeout)
+	var writeAccess sync.Mutex
 	var group task.Group
 	group.Append0(func(_ context.Context) error {
 		for {
@@ -138,7 +140,9 @@ func NewDNSPacketConnection(ctx context.Context, router adapter.DNSRouter, conn 
 					cancel(truncateErr)
 					return
 				}
+				writeAccess.Lock()
 				writeErr := conn.WritePacket(responseBuffer, destination)
+				writeAccess.Unlock()
 				if writeErr != nil {
 					cancel(writeErr)
 				}
@@ -156,6 +160,7 @@ func newDNSPacketConnection(ctx context.Context, router adapter.DNSRouter, conn 
 	rearHeadroom := N.CalculateRearHeadroom(conn)
 	fastClose, cancel := context.WithCancelCause(ctx)
 	timeout := canceler.New(fastClose, cancel, C.DNSTimeout)
+	var writeAccess sync.Mutex
 	var group task.Group
 	group.Append0(func(_ context.Context) error {
 		for {
@@ -208,7 +213,9 @@ func newDNSPacketConnection(ctx context.Context, router adapter.DNSRouter, conn 
 					cancel(truncateErr)
 					return
 				}
+				writeAccess.Lock()
 				writeErr := conn.WritePacket(responseBuffer, destination)
+				writeAccess.Unlock()
 				if writeErr != nil {
 					cancel(writeErr)
 				}
